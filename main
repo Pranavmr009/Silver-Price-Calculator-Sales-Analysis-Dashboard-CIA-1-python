@@ -1,0 +1,215 @@
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+
+# -----------------------------------------------------------------------------
+# 1. Page Configuration & Setup
+# -----------------------------------------------------------------------------
+st.set_page_config(
+    page_title="Shopping Behavior Analytics",
+    page_icon="🛍️",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+
+# -----------------------------------------------------------------------------
+# 2. Data Loading
+# -----------------------------------------------------------------------------
+@st.cache_data
+def load_data():
+    # Load the dataset
+    df = pd.read_csv("shopping_behavior_updated.csv")
+    return df
+
+try:
+    df = load_data()
+except FileNotFoundError:
+    st.error("Error: 'shopping_behavior_updated.csv' not found. Please ensure the file is in the same directory.")
+    st.stop()
+
+# -----------------------------------------------------------------------------
+# 3. Sidebar - Filters & Navigation
+# -----------------------------------------------------------------------------
+st.sidebar.title("🔍 Filter Options")
+st.sidebar.markdown("Customize your view below:")
+
+# Filter: Gender
+gender_options = df['Gender'].unique()
+selected_gender = st.sidebar.multiselect("Select Gender", options=gender_options, default=gender_options)
+
+# Filter: Category
+category_options = df['Category'].unique()
+selected_category = st.sidebar.multiselect("Select Category", options=category_options, default=category_options)
+
+# Filter: Age Range
+min_age = int(df['Age'].min())
+max_age = int(df['Age'].max())
+selected_age_range = st.sidebar.slider("Select Age Range", min_age, max_age, (min_age, max_age))
+
+# Filter: Payment Method
+payment_options = df['Payment Method'].unique()
+selected_payment = st.sidebar.multiselect("Select Payment Method", options=payment_options, default=payment_options)
+
+# Applying Filters
+filtered_df = df[
+    (df['Gender'].isin(selected_gender)) &
+    (df['Category'].isin(selected_category)) &
+    (df['Age'] >= selected_age_range[0]) &
+    (df['Age'] <= selected_age_range[1]) &
+    (df['Payment Method'].isin(selected_payment))
+]
+
+# -----------------------------------------------------------------------------
+# 4. Main Dashboard - KPIs
+# -----------------------------------------------------------------------------
+st.title("🛍️ Shopping Behavior Analysis Dashboard")
+st.markdown("### Key Performance Indicators (KPIs)")
+
+# Calculating Metrics
+total_sales = filtered_df['Purchase Amount (USD)'].sum()
+avg_purchase_val = filtered_df['Purchase Amount (USD)'].mean()
+total_transactions = len(filtered_df)
+avg_rating = filtered_df['Review Rating'].mean()
+
+# Display Metrics in Columns
+col1, col2, col3, col4 = st.columns(4)
+
+with col1:
+    st.metric(label="💰 Total Sales", value=f"${total_sales:,.2f}")
+with col2:
+    st.metric(label="🏷️ Avg Transaction Value", value=f"${avg_purchase_val:.2f}")
+with col3:
+    st.metric(label="🛒 Total Transactions", value=f"{total_transactions}")
+with col4:
+    st.metric(label="⭐ Avg Rating", value=f"{avg_rating:.1f}/5.0")
+
+st.divider()
+
+# -----------------------------------------------------------------------------
+# 5. Visualizations & Layouts
+# -----------------------------------------------------------------------------
+
+# Tabs for different views
+tab1, tab2, tab3 = st.tabs(["📊 Category & Demographics", "📈 Trends & Behavior", "📄 Raw Data"])
+
+# --- TAB 1: Category & Demographics ---
+with tab1:
+    st.subheader("Category Performance & Demographics")
+    
+    col_chart1, col_chart2 = st.columns(2)
+    
+    with col_chart1:
+        # Bar Chart: Distribution of purchases across categories
+        category_counts = filtered_df.groupby('Category')['Purchase Amount (USD)'].sum().reset_index()
+        fig_bar = px.bar(
+            category_counts, 
+            x='Category', 
+            y='Purchase Amount (USD)', 
+            color='Category',
+            title="Total Sales by Product Category",
+            text_auto=True,
+            template="plotly_white"
+        )
+        st.plotly_chart(fig_bar, use_container_width=True)
+        
+    with col_chart2:
+        # Pie Chart: Gender Distribution
+        gender_counts = filtered_df['Gender'].value_counts().reset_index()
+        gender_counts.columns = ['Gender', 'Count']
+        fig_pie = px.pie(
+            gender_counts, 
+            values='Count', 
+            names='Gender', 
+            title="Purchase Distribution by Gender",
+            hole=0.4,
+            color_discrete_sequence=px.colors.qualitative.Pastel
+        )
+        st.plotly_chart(fig_pie, use_container_width=True)
+
+    # Detailed Breakdown (Purchase count by Gender and Age Group)
+    st.subheader("Purchase Count by Gender and Age Group")
+    # Binning Age for better visualization
+    filtered_df['Age Group'] = pd.cut(filtered_df['Age'], bins=[18, 30, 45, 60, 100], labels=['18-30', '31-45', '46-60', '60+'])
+    age_gender_group = filtered_df.groupby(['Age Group', 'Gender']).size().reset_index(name='Count')
+    
+    fig_grouped_bar = px.bar(
+        age_gender_group, 
+        x='Age Group', 
+        y='Count', 
+        color='Gender', 
+        barmode='group',
+        title="Customer Count by Age Group & Gender",
+        template="plotly_white"
+    )
+    st.plotly_chart(fig_grouped_bar, use_container_width=True)
+
+# --- TAB 2: Trends & Behavior ---
+with tab2:
+    st.subheader("Behavioral Trends")
+    
+    col_trend1, col_trend2 = st.columns(2)
+    
+    with col_trend1:
+        # Line Chart: Trends based on Age (Avg Purchase Amount by Age)
+        age_trend = filtered_df.groupby('Age')['Purchase Amount (USD)'].mean().reset_index()
+        fig_line = px.line(
+            age_trend, 
+            x='Age', 
+            y='Purchase Amount (USD)', 
+            title="Average Spending Trend by Age",
+            markers=True,
+            template="plotly_white"
+        )
+        st.plotly_chart(fig_line, use_container_width=True)
+        
+    with col_trend2:
+        # Scatter Plot: Age vs Purchase Amount
+        fig_scatter = px.scatter(
+            filtered_df, 
+            x='Age', 
+            y='Purchase Amount (USD)',
+            color='Category',
+            size='Review Rating',
+            hover_data=['Gender', 'Subscription Status'],
+            title="Scatter Plot: Age vs Purchase Amount (Size by Rating)",
+            template="plotly_white",
+            opacity=0.7
+        )
+        st.plotly_chart(fig_scatter, use_container_width=True)
+
+    # Frequency Analysis
+    st.subheader("Shopping Frequency Analysis")
+    freq_data = filtered_df['Frequency of Purchases'].value_counts().reset_index()
+    freq_data.columns = ['Frequency', 'Count']
+    fig_freq = px.bar(
+        freq_data, 
+        x='Count', 
+        y='Frequency', 
+        orientation='h', 
+        title="Distribution of Shopping Frequency",
+        text_auto=True,
+        color='Count',
+        color_continuous_scale='Blues'
+    )
+    st.plotly_chart(fig_freq, use_container_width=True)
+
+# --- TAB 3: Raw Data ---
+with tab3:
+    st.subheader("Filtered Data View")
+    with st.expander("Click to view raw data table"):
+        st.dataframe(filtered_df)
+        
+    st.download_button(
+        label="Download Filtered Data as CSV",
+        data=filtered_df.to_csv(index=False).encode('utf-8'),
+        file_name='filtered_shopping_data.csv',
+        mime='text/csv',
+    )
+
+# -----------------------------------------------------------------------------
+# Footer
+# -----------------------------------------------------------------------------
+st.markdown("---")
+st.markdown("Developed for Shopping Behavior Analytics | Powered by Streamlit")
